@@ -55,6 +55,18 @@ zig build -Doptimize=ReleaseSmall
 ./zig-out/bin/fjl '@MEM.LOCAL -> QUERY "rotterdam" | PATH "./docs" | FILTER human_only, no_pii | LIMIT 5'
 ```
 
+## 📦 Pre-built Binaries (No Zig required)
+
+Download the latest published binaries from [GitHub Releases](https://github.com/fajaede/fjl-core/releases/latest). For each `v*` tag, the release workflow builds:
+
+* **Windows:** `fjl-windows-x86_64.exe`
+* **macOS (Apple Silicon):** `fjl-macos-apple-silicon`
+* **macOS (Intel):** `fjl-macos-x86_64`
+* **Linux (x86_64):** `fjl-linux-x86_64`
+* **Linux (ARM64):** `fjl-linux-arm64`
+
+The assets are available after all platform builds succeed. Binary size varies by platform.
+
 ---
 
 ## 🔌 Plug & Play with AI Agents (MCP Server)
