@@ -77,7 +77,7 @@ def handle_request(request: object) -> dict[str, object] | None:
             "result": {
                 "protocolVersion": PROTOCOL_VERSION,
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "fjl-core-mcp", "version": "0.2.0"},
+                "serverInfo": {"name": "fjl-core-mcp", "version": "0.2.1"},
             },
         }
 

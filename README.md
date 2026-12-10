@@ -1,7 +1,7 @@
 # ⚡ FJL Core (Fajaede Query & Memory Language)
 
 **The ultra-lightweight, zero-cloud memory & search protocol for the post-AI era.**  
-Built in Zig. Compiles to a single **< 400 KB** binary. Zero dependencies. 100% local.
+Built in Zig. Compiles to a compact native executable. Zero dependencies. 100% local.
 
 ---
 
@@ -15,7 +15,7 @@ Current AI systems suffer from three fatal flaws:
 
 ---
 
-## 🚀 The Syntax (FJL v0.2)
+## 🚀 The Syntax (FJL v0.2.1)
 Instead of heavy APIs, agents and chips search local directories (`.md` & `.txt`) using single-line associative commands:
 
 ```fjl
@@ -24,7 +24,9 @@ Instead of heavy APIs, agents and chips search local directories (`.md` & `.txt`
 
 * **`@MEM.LOCAL`**: Targets local device memory (or `@MEM.MESH` for decentralized European nodes).
 * **`QUERY` & `PATH`**: Walks local files and retrieves matching human insights in microseconds.
-* **`FILTER human_only, no_pii`**: Strips AI-generated filler and redacts Personal Identifiable Information (emails, IPs) before data ever leaves the engine.
+* **`FILTER human_only, no_pii`**: Heuristically filters common AI clichés and low-diversity text, and redacts common email, IPv4, API-key, and phone-number patterns.
+
+These are local heuristics, not a guarantee that every AI-generated passage or all sensitive data will be detected.
 
 ---
 
@@ -32,7 +34,7 @@ Instead of heavy APIs, agents and chips search local directories (`.md` & `.txt`
 
 | Feature | Traditional Vector DB + Python | Rust-based Agent Tools | **FJL Core (Zig)** |
 | :--- | :--- | :--- | :--- |
-| **Binary Size** | ~500 MB+ (with runtime) | ~15–40 MB | **< 0.4 MB (400 KB)** |
+| **Binary Size** | ~500 MB+ (with runtime) | ~15–40 MB | **Single native executable; size varies by platform** |
 | **Cold Start** | ~1,200 ms | ~15 ms | **< 0.5 ms** |
 | **Cloud Required?** | Usually | Optional | **Never (100% Air-gapped)** |
 | **Built-in Human Filter** | ❌ | ❌ | **✅ Native** |
@@ -43,7 +45,7 @@ Instead of heavy APIs, agents and chips search local directories (`.md` & `.txt`
 
 ### 1. Build from source (requires Zig)
 ```bash
-git clone https://github.com
+git clone https://github.com/fajaede/fjl-core.git
 cd fjl-core
 zig build -Doptimize=ReleaseSmall
 ```
