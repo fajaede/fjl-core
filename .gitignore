@@ -1,0 +1,8 @@
+.zig-cache/
+zig-cache/
+zig-out/
+/main
+*.exe
+*.o
+*.obj
+.DS_Store

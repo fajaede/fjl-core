@@ -1,0 +1,23 @@
+name: FJL Core CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Zig
+        uses: goto-bus-stop/setup-zig@v2
+        with:
+          version: 0.17.1
+      - name: Build ReleaseSmall binary
+        run: zig build -Doptimize=ReleaseSmall
+      - name: Run unit tests
+        run: zig build test -Doptimize=ReleaseSmall
+      - name: Run FJL smoke test
+        run: zig build run -Doptimize=ReleaseSmall -- '@MEM.LOCAL -> QUERY "rotterdam" | FILTER human_only, no_pii | LIMIT 3'
