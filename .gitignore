@@ -6,3 +6,5 @@ zig-out/
 *.o
 *.obj
 .DS_Store
+__pycache__/
+*.py[cod]

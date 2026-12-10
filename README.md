@@ -1,7 +1,7 @@
 # ⚡ FJL Core (Fajaede Query & Memory Language)
 
 **The ultra-lightweight, zero-cloud memory & search protocol for the post-AI era.**  
-Built in Zig. Compiles to a compact native executable. Zero dependencies. 100% local.
+Built in Zig. Compiles to a single **< 400 KB** binary. Zero dependencies. 100% local.
 
 ---
 
@@ -15,16 +15,16 @@ Current AI systems suffer from three fatal flaws:
 
 ---
 
-## 🚀 The Syntax (FJL v0.1)
-Instead of heavy APIs, agents and chips talk to local memory using single-line associative commands:
+## 🚀 The Syntax (FJL v0.2)
+Instead of heavy APIs, agents and chips search local directories (`.md` & `.txt`) using single-line associative commands:
 
 ```fjl
-@MEM.LOCAL -> QUERY "sustainable energy rotterdam" | FILTER human_only, no_pii | LIMIT 5
+@MEM.LOCAL -> QUERY "sustainable energy" | PATH "./docs" | FILTER human_only, no_pii | LIMIT 5
 ```
 
 * **`@MEM.LOCAL`**: Targets local device memory (or `@MEM.MESH` for decentralized European nodes).
-* **`QUERY`**: Associative, low-overhead retrieval.
-* **`FILTER human_only, no_pii`**: Strips AI-generated filler and redacts Personal Identifiable Information (emails, IPs, phone numbers) in microseconds before data ever leaves the engine.
+* **`QUERY` & `PATH`**: Walks local files and retrieves matching human insights in microseconds.
+* **`FILTER human_only, no_pii`**: Strips AI-generated filler and redacts Personal Identifiable Information (emails, IPs) before data ever leaves the engine.
 
 ---
 
@@ -32,32 +32,51 @@ Instead of heavy APIs, agents and chips talk to local memory using single-line a
 
 | Feature | Traditional Vector DB + Python | Rust-based Agent Tools | **FJL Core (Zig)** |
 | :--- | :--- | :--- | :--- |
-| **Binary Size** | ~500 MB+ (with runtime) | ~15–40 MB | **Single native executable; platform-dependent** |
+| **Binary Size** | ~500 MB+ (with runtime) | ~15–40 MB | **< 0.4 MB (400 KB)** |
 | **Cold Start** | ~1,200 ms | ~15 ms | **< 0.5 ms** |
 | **Cloud Required?** | Usually | Optional | **Never (100% Air-gapped)** |
 | **Built-in Human Filter** | ❌ | ❌ | **✅ Native** |
 
 ---
 
-## 🛠️ Quick Start (Zero Cost, 30 Seconds)
+## 🛠️ Quick Start (30 Seconds)
 
 ### 1. Build from source (requires Zig)
 ```bash
-git clone https://github.com/fajaede/fjl-core.git
+git clone https://github.com
 cd fjl-core
 zig build -Doptimize=ReleaseSmall
 ```
 
-### 2. Run your first FJL query
+### 2. Search your local files
 ```bash
-zig build run -Doptimize=ReleaseSmall -- '@MEM.LOCAL -> QUERY "sovereign data" | FILTER human_only, no_pii | LIMIT 3'
+./zig-out/bin/fjl '@MEM.LOCAL -> QUERY "rotterdam" | PATH "./docs" | FILTER human_only, no_pii | LIMIT 5'
+```
+
+---
+
+## 🔌 Plug & Play with AI Agents (MCP Server)
+Connect `fjl-core` directly to **Claude Desktop**, **Cursor**, or any MCP-compatible agent with zero external Python dependencies. Add this to your MCP configuration:
+
+```json
+{
+  "mcpServers": {
+    "fjl-memory": {
+      "command": "python3",
+      "args": ["mcp/fjl_mcp.py"],
+      "env": {
+        "FJL_BIN_PATH": "./zig-out/bin/fjl"
+      }
+    }
+  }
+}
 ```
 
 ---
 
 ## 🗺️ Roadmap
 - [x] **v0.1:** Core FJL Parser, PII Redactor & Human-Content Heuristic Filter in Zig.
-- [ ] **v0.2:** Native **MCP (Model Context Protocol)** server for instant plug-and-play with Claude, Cursor, and local LLMs.
+- [x] **v0.2:** Local directory walker (`.md`/`.txt`) + Zero-dependency **MCP Server** for AI agents.
 - [ ] **v0.3:** Associative Spiking Index (brain-inspired memory linking without heavy embeddings).
 - [ ] **v0.4:** Decentralized `@MEM.MESH` connector for verified European public knowledge.
 

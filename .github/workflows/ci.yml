@@ -20,4 +20,43 @@ jobs:
       - name: Run unit tests
         run: zig build test -Doptimize=ReleaseSmall
       - name: Run FJL smoke test
-        run: zig build run -Doptimize=ReleaseSmall -- '@MEM.LOCAL -> QUERY "rotterdam" | FILTER human_only, no_pii | LIMIT 3'
+        run: zig build run -Doptimize=ReleaseSmall -- '@MEM.LOCAL -> QUERY "Quick Start" | PATH "." | LIMIT 1'
+      - name: Check MCP server syntax
+        run: python -m py_compile mcp/fjl_mcp.py
+      - name: Run MCP stdio smoke test
+        run: |
+          python - <<'PY'
+          import json
+          import subprocess
+          import sys
+
+          requests = [
+              {
+                  "jsonrpc": "2.0",
+                  "id": 1,
+                  "method": "initialize",
+                  "params": {"protocolVersion": "2024-11-05"},
+              },
+              {
+                  "jsonrpc": "2.0",
+                  "id": 2,
+                  "method": "tools/call",
+                  "params": {
+                      "name": "query_fjl_memory",
+                      "arguments": {
+                          "command": '@MEM.LOCAL -> QUERY "Quick Start" | PATH "." | LIMIT 1'
+                      },
+                  },
+              },
+          ]
+          result = subprocess.run(
+              [sys.executable, "mcp/fjl_mcp.py"],
+              input="".join(json.dumps(request) + "\n" for request in requests),
+              capture_output=True,
+              text=True,
+              check=True,
+          )
+          responses = [json.loads(line) for line in result.stdout.splitlines()]
+          assert responses[0]["result"]["serverInfo"]["version"] == "0.2.0"
+          assert "Quick Start" in responses[1]["result"]["content"][0]["text"]
+          PY
