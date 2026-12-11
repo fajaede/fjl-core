@@ -6,7 +6,9 @@ Built in Zig. Compiles to a compact native executable. Zero dependencies. 100% l
 ---
 
 ## 🧠 Why FJL?
+
 Current AI systems suffer from three fatal flaws:
+
 1. **Context Bloat & High Energy:** Heavy JSON payloads and massive vector databases waste gigabytes of RAM and megawatts of power.
 2. **Model Collapse (AI Slop):** The public web is drowning in synthetic AI text. Future intelligence needs verified **human knowledge**.
 3. **Privacy Loss:** Sensitive local data is constantly leaked to centralized cloud servers.
@@ -16,6 +18,7 @@ Current AI systems suffer from three fatal flaws:
 ---
 
 ## 🚀 The Syntax (FJL v0.5.1)
+
 Instead of heavy APIs, agents and chips search local directories (`.md` & `.txt`) using single-line associative commands:
 
 ```fjl
@@ -31,6 +34,7 @@ Instead of heavy APIs, agents and chips search local directories (`.md` & `.txt`
 * **`REBUILD`**: Ignores the local cache and rebuilds it from disk (see below).
 
 ### 💾 Local cache (`fjl.cache`)
+
 After the first local search, FJL writes a compact binary snapshot (`fjl.cache`) of the already filtered lines into the search folder. Later searches load that snapshot instead of re-reading and re-filtering every file.
 
 * The cache is rebuilt automatically when a `.md`/`.txt` file is added, removed or changed (path, size or modification time), or when the `FILTER` settings differ from the ones it was built with. A cache built without `no_pii` is never used for a `no_pii` query.
@@ -102,6 +106,7 @@ Numbers depend on your machine. The OS file cache is warm after the first run, s
 ## 🛠️ Quick Start (30 Seconds)
 
 ### 1. Build from source (requires Zig)
+
 ```bash
 git clone https://github.com/fajaede/fjl-core.git
 cd fjl-core
@@ -109,6 +114,7 @@ zig build -Doptimize=ReleaseSmall
 ```
 
 ### 2. Search your local files
+
 ```bash
 ./zig-out/bin/fjl '@MEM.LOCAL -> QUERY "rotterdam" | PATH "./docs" | FILTER human_only, no_pii | LIMIT 5'
 ```
@@ -128,6 +134,7 @@ The assets are available after all platform builds succeed. Binary size varies b
 ---
 
 ## 🔌 Plug & Play with AI Agents (MCP Server)
+
 Connect `fjl-core` directly to **Claude Desktop**, **Cursor**, or any MCP-compatible agent with zero external Python dependencies. Add this to your MCP configuration:
 
 ```json
@@ -148,16 +155,18 @@ Connect `fjl-core` directly to **Claude Desktop**, **Cursor**, or any MCP-compat
 ---
 
 ## 🗺️ Roadmap
-- [x] **v0.1:** Core FJL Parser, PII Redactor & Human-Content Heuristic Filter in Zig.
-- [x] **v0.2:** Local directory walker (`.md`/`.txt`) + Zero-dependency **MCP Server** for AI agents.
-- [x] **v0.3:** Local Hebbian co-occurrence index for associative search without embeddings.
-- [x] **v0.4:** `@MEM.MESH` and `@MEM.AUTO` routing to the European search API. The server endpoint must be deployed separately.
-- [x] **v0.5:** Persistent binary cache (`fjl.cache`) with automatic invalidation and `REBUILD` ([release notes](https://github.com/fajaede/fjl-core/releases/tag/v0.5.0)).
-- [x] **v0.5.1:** Reproducible benchmark suite (`zig build bench`) measuring the real FJL code ([release notes](https://github.com/fajaede/fjl-core/releases/tag/v0.5.1)).
+
+* [x] **v0.1:** Core FJL Parser, PII Redactor & Human-Content Heuristic Filter in Zig.
+* [x] **v0.2:** Local directory walker (`.md`/`.txt`) + Zero-dependency **MCP Server** for AI agents.
+* [x] **v0.3:** Local Hebbian co-occurrence index for associative search without embeddings.
+* [x] **v0.4:** `@MEM.MESH` and `@MEM.AUTO` routing to the European search API. The server endpoint must be deployed separately.
+* [x] **v0.5:** Persistent binary cache (`fjl.cache`) with automatic invalidation and `REBUILD` ([release notes](https://github.com/fajaede/fjl-core/releases/tag/v0.5.0)).
+* [x] **v0.5.1:** Reproducible benchmark suite (`zig build bench`) measuring the real FJL code ([release notes](https://github.com/fajaede/fjl-core/releases/tag/v0.5.1)).
 
 ---
 
 ## 🤝 Contributing
+
 We are building the open standard for sovereign, human-centric memory. Pull requests, benchmarks, and new filter rules are welcome!
 
 *Initiated by [Fajaede](https://fajaede.eu) — Building independent digital infrastructure.*
