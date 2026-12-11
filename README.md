@@ -15,16 +15,17 @@ Current AI systems suffer from three fatal flaws:
 
 ---
 
-## 🚀 The Syntax (FJL v0.2.1)
+## 🚀 The Syntax (FJL v0.3.0)
 Instead of heavy APIs, agents and chips search local directories (`.md` & `.txt`) using single-line associative commands:
 
 ```fjl
-@MEM.LOCAL -> QUERY "sustainable energy" | PATH "./docs" | FILTER human_only, no_pii | LIMIT 5
+@MEM.LOCAL -> QUERY "sustainable energy" | PATH "./docs" | FILTER human_only, no_pii | MODE spiking | LIMIT 5
 ```
 
 * **`@MEM.LOCAL`**: Targets local device memory (or `@MEM.MESH` for decentralized European nodes).
 * **`QUERY` & `PATH`**: Walks local files and retrieves matching human insights in microseconds.
 * **`FILTER human_only, no_pii`**: Heuristically filters common AI clichés and low-diversity text, and redacts common email, IPv4, API-key, and phone-number patterns.
+* **`MODE spiking`**: Builds a temporary local Hebbian co-occurrence index and ranks direct and repeated associations; use `MODE exact` to disable associations. Spiking mode is the default.
 
 These are local heuristics, not a guarantee that every AI-generated passage or all sensitive data will be detected.
 
@@ -91,7 +92,7 @@ Connect `fjl-core` directly to **Claude Desktop**, **Cursor**, or any MCP-compat
 ## 🗺️ Roadmap
 - [x] **v0.1:** Core FJL Parser, PII Redactor & Human-Content Heuristic Filter in Zig.
 - [x] **v0.2:** Local directory walker (`.md`/`.txt`) + Zero-dependency **MCP Server** for AI agents.
-- [ ] **v0.3:** Associative Spiking Index (brain-inspired memory linking without heavy embeddings).
+- [x] **v0.3:** Local Hebbian co-occurrence index for associative search without embeddings.
 - [ ] **v0.4:** Decentralized `@MEM.MESH` connector for verified European public knowledge.
 
 ---

@@ -1,4 +1,5 @@
 const std = @import("std");
+const spiking = @import("spiking.zig");
 
 /// Struct die een geparste FJL-opdracht vasthoudt
 pub const FjlCommand = struct {
@@ -7,6 +8,7 @@ pub const FjlCommand = struct {
     path: []const u8,
     filter_human: bool,
     filter_pii: bool,
+    spiking_mode: bool,
     limit: usize,
 };
 
@@ -27,6 +29,7 @@ pub fn parseFjl(input: []const u8) ParseError!FjlCommand {
         .path = "./docs",
         .filter_human = false,
         .filter_pii = false,
+        .spiking_mode = true,
         .limit = 10,
     };
 
@@ -65,6 +68,15 @@ pub fn parseFjl(input: []const u8) ParseError!FjlCommand {
                 found_filter = true;
             }
             if (!found_filter) return ParseError.InvalidSyntax;
+        } else if (std.mem.startsWith(u8, segment, "MODE ")) {
+            const mode = std.mem.trim(u8, segment[5..], " \t\r\n");
+            if (std.mem.eql(u8, mode, "spiking")) {
+                cmd.spiking_mode = true;
+            } else if (std.mem.eql(u8, mode, "exact")) {
+                cmd.spiking_mode = false;
+            } else {
+                return ParseError.InvalidSyntax;
+            }
         } else if (std.mem.startsWith(u8, segment, "LIMIT ")) {
             const num_str = std.mem.trim(u8, segment[6..], " \t\r\n");
             cmd.limit = std.fmt.parseInt(usize, num_str, 10) catch return ParseError.InvalidLimit;
@@ -283,6 +295,139 @@ fn isTextFile(name: []const u8) bool {
         std.ascii.endsWithIgnoreCase(name, ".txt");
 }
 
+fn openSearchDirectory(io: std.Io, path: []const u8) !std.Io.Dir {
+    const options: std.Io.Dir.OpenOptions = .{
+        .iterate = true,
+        .follow_symlinks = false,
+    };
+    if (std.Io.Dir.path.isAbsolute(path)) {
+        return std.Io.Dir.openDirAbsolute(io, path, options);
+    }
+    return std.Io.Dir.cwd().openDir(io, path, options);
+}
+
+fn buildSpikingIndex(
+    io: std.Io,
+    allocator: std.mem.Allocator,
+    path: []const u8,
+    filter_human: bool,
+    filter_pii: bool,
+    index: *spiking.SpikingIndex,
+    stderr: *std.Io.Writer,
+) !void {
+    var dir = try openSearchDirectory(io, path);
+    defer dir.close(io);
+
+    var walker = try dir.walk(allocator);
+    defer walker.deinit();
+
+    while (try walker.next(io)) |entry| {
+        if (entry.kind != .file or !isTextFile(entry.basename)) continue;
+
+        const content = entry.dir.readFileAlloc(
+            io,
+            entry.basename,
+            allocator,
+            .limited(max_file_size),
+        ) catch |err| {
+            try stderr.print("⚠️  Kan bestand '{s}' niet lezen ({s}).\n", .{
+                entry.path,
+                @errorName(err),
+            });
+            continue;
+        };
+        defer allocator.free(content);
+
+        var lines = std.mem.splitScalar(u8, content, '\n');
+        while (lines.next()) |raw_line| {
+            const line = std.mem.trim(u8, raw_line, " \r\t");
+            if (line.len == 0 or (filter_human and !isLikelyHuman(line))) continue;
+
+            if (filter_pii) {
+                const clean_line = try redactPii(allocator, line);
+                defer allocator.free(clean_line);
+                try index.ingestLine(clean_line);
+            } else {
+                try index.ingestLine(line);
+            }
+        }
+    }
+}
+
+const SearchMatch = struct {
+    path: []u8,
+    line_num: usize,
+    score: u32,
+    text: []u8,
+};
+
+fn makeSearchMatch(
+    allocator: std.mem.Allocator,
+    path: []const u8,
+    line_num: usize,
+    score: u32,
+    line: []const u8,
+    filter_pii: bool,
+) !SearchMatch {
+    const text = if (filter_pii)
+        try redactPii(allocator, line)
+    else
+        try allocator.dupe(u8, line);
+    errdefer allocator.free(text);
+
+    const path_copy = try allocator.dupe(u8, path);
+    errdefer allocator.free(path_copy);
+
+    return .{
+        .path = path_copy,
+        .line_num = line_num,
+        .score = score,
+        .text = text,
+    };
+}
+
+fn insertSearchMatch(
+    allocator: std.mem.Allocator,
+    matches: *std.ArrayListUnmanaged(SearchMatch),
+    limit: usize,
+    match: SearchMatch,
+) !void {
+    var insertion_index: usize = 0;
+    while (insertion_index < matches.items.len and
+        matches.items[insertion_index].score >= match.score)
+    {
+        insertion_index += 1;
+    }
+
+    if (matches.items.len >= limit and insertion_index == matches.items.len) {
+        allocator.free(match.path);
+        allocator.free(match.text);
+        return;
+    }
+
+    if (matches.items.len < limit) {
+        const old_len = matches.items.len;
+        try matches.append(allocator, match);
+        std.mem.copyBackwards(
+            SearchMatch,
+            matches.items[insertion_index + 1 .. old_len + 1],
+            matches.items[insertion_index..old_len],
+        );
+        matches.items[insertion_index] = match;
+        return;
+    }
+
+    const removed = matches.items[limit - 1];
+    std.mem.copyBackwards(
+        SearchMatch,
+        matches.items[insertion_index + 1 .. limit],
+        matches.items[insertion_index .. limit - 1],
+    );
+    matches.items[insertion_index] = match;
+    allocator.free(removed.path);
+    allocator.free(removed.text);
+}
+
 fn searchFiles(
     io: std.Io,
     allocator: std.mem.Allocator,
@@ -291,25 +436,29 @@ fn searchFiles(
     filter_human: bool,
     filter_pii: bool,
     limit: usize,
+    index: *spiking.SpikingIndex,
+    neighbors: []const []const u8,
     stdout: *std.Io.Writer,
     stderr: *std.Io.Writer,
 ) !usize {
-    const open_options: std.Io.Dir.OpenOptions = .{
-        .iterate = true,
-        .follow_symlinks = false,
-    };
-    var dir = if (std.Io.Dir.path.isAbsolute(path))
-        try std.Io.Dir.openDirAbsolute(io, path, open_options)
-    else
-        try std.Io.Dir.cwd().openDir(io, path, open_options);
+    if (limit == 0) return 0;
+
+    var dir = try openSearchDirectory(io, path);
     defer dir.close(io);
 
     var walker = try dir.walk(allocator);
     defer walker.deinit();
 
-    var matches: usize = 0;
-    while (matches < limit) {
-        const entry = (try walker.next(io)) orelse break;
+    var matches: std.ArrayListUnmanaged(SearchMatch) = .empty;
+    defer {
+        for (matches.items) |match| {
+            allocator.free(match.path);
+            allocator.free(match.text);
+        }
+        matches.deinit(allocator);
+    }
+
+    while (try walker.next(io)) |entry| {
         if (entry.kind != .file or !isTextFile(entry.basename)) continue;
 
         const content = entry.dir.readFileAlloc(
@@ -332,22 +481,34 @@ fn searchFiles(
             line_num += 1;
             const line = std.mem.trim(u8, raw_line, " \r\t");
             if (line.len == 0) continue;
-            if (std.ascii.findIgnoreCase(line, query) == null) continue;
             if (filter_human and !isLikelyHuman(line)) continue;
 
-            if (filter_pii) {
-                const clean = try redactPii(allocator, line);
-                defer allocator.free(clean);
-                try stdout.print("  ✅ [{s}:{d}] {s}\n", .{ entry.path, line_num, clean });
-            } else {
-                try stdout.print("  ✅ [{s}:{d}] {s}\n", .{ entry.path, line_num, line });
-            }
-            matches += 1;
-            if (matches >= limit) break;
+            const score = index.scoreLine(line, query, neighbors);
+            if (score == 0) continue;
+
+            const match = try makeSearchMatch(
+                allocator,
+                entry.path,
+                line_num,
+                score,
+                line,
+                filter_pii,
+            );
+            errdefer allocator.free(match.path);
+            errdefer allocator.free(match.text);
+            try insertSearchMatch(allocator, &matches, limit, match);
         }
     }
 
-    return matches;
+    for (matches.items) |match| {
+        try stdout.print("  ⚡ [Score: {d}] [{s}:{d}] {s}\n", .{
+            match.score,
+            match.path,
+            match.line_num,
+            match.text,
+        });
+    }
+    return matches.items.len;
 }
 
 pub fn main(init: std.process.Init) !void {
@@ -373,16 +534,54 @@ pub fn main(init: std.process.Init) !void {
         return err;
     };
 
-    try stdout.print("⚡ FJL Engine v0.2.1 | Target: {s} | Path: {s} | Query: '{s}' | Limit: {d}\n", .{
+    try stdout.print("⚡ FJL Engine v0.3.0 | Target: {s} | Path: {s} | Query: '{s}' | Limit: {d} | Mode: {s}\n", .{
         cmd.target,
         cmd.path,
         cmd.query,
         cmd.limit,
+        if (cmd.spiking_mode) "spiking" else "exact",
     });
     try stdout.print("🛡️  Filters actief -> Human-Only: {} | Zero-PII: {}\n\n", .{
         cmd.filter_human,
         cmd.filter_pii,
     });
+
+    var index = spiking.SpikingIndex.init(allocator);
+    defer index.deinit();
+
+    if (cmd.spiking_mode) {
+        buildSpikingIndex(
+            init.io,
+            allocator,
+            cmd.path,
+            cmd.filter_human,
+            cmd.filter_pii,
+            &index,
+            stderr,
+        ) catch |err| {
+            try stderr.print("FJL: kan map '{s}' niet indexeren ({s}).\n", .{
+                cmd.path,
+                @errorName(err),
+            });
+            try stderr.flush();
+            return err;
+        };
+    }
+
+    var neighbor_buffer: [3][]const u8 = undefined;
+    const neighbor_count = if (cmd.spiking_mode)
+        try index.getActivatedNeighbors(cmd.query, &neighbor_buffer)
+    else
+        0;
+
+    if (neighbor_count > 0) {
+        try stdout.print("🧠 Activated Associations: ", .{});
+        for (neighbor_buffer[0..neighbor_count], 0..) |neighbor, i| {
+            if (i > 0) try stdout.print(", ", .{});
+            try stdout.print("'{s}'", .{neighbor});
+        }
+        try stdout.print("\n", .{});
+    }
 
     const matches = searchFiles(
         init.io,
@@ -392,6 +591,8 @@ pub fn main(init: std.process.Init) !void {
         cmd.filter_human,
         cmd.filter_pii,
         cmd.limit,
+        &index,
+        neighbor_buffer[0..neighbor_count],
         stdout,
         stderr,
     ) catch |err| {
@@ -424,6 +625,20 @@ test "parseFjl parses explicit and default paths" {
     const defaults = try parseFjl("@MEM.LOCAL -> QUERY keyword");
     try std.testing.expectEqualStrings("./docs", defaults.path);
     try std.testing.expectEqual(@as(usize, 10), defaults.limit);
+    try std.testing.expect(defaults.spiking_mode);
+}
+
+test "parseFjl supports exact and spiking modes" {
+    const exact = try parseFjl("@MEM.LOCAL -> QUERY harbor | MODE exact");
+    try std.testing.expect(!exact.spiking_mode);
+
+    const spiking_mode = try parseFjl("@MEM.LOCAL -> QUERY harbor | MODE spiking");
+    try std.testing.expect(spiking_mode.spiking_mode);
+
+    try std.testing.expectError(
+        error.InvalidSyntax,
+        parseFjl("@MEM.LOCAL -> QUERY harbor | MODE unknown"),
+    );
 }
 
 test "parseFjl rejects invalid limits and unknown pipeline segments" {
