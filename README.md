@@ -69,7 +69,7 @@ zig build -Doptimize=ReleaseSmall
 
 ## 📦 Pre-built Binaries (No Zig required)
 
-Download the latest published binaries from [GitHub Releases](https://github.com/fajaede/fjl-core/releases/latest). For each `v*` tag, the release workflow builds:
+Download the latest published binaries from [GitHub Releases](https://github.com/fajaede/fjl-core/releases/latest). The current release is [v0.5.0](https://github.com/fajaede/fjl-core/releases/tag/v0.5.0). For each `v*` tag, the release workflow builds:
 
 * **Windows:** `fjl-windows-x86_64.exe`
 * **macOS (Apple Silicon):** `fjl-macos-apple-silicon`
@@ -106,7 +106,7 @@ Connect `fjl-core` directly to **Claude Desktop**, **Cursor**, or any MCP-compat
 - [x] **v0.2:** Local directory walker (`.md`/`.txt`) + Zero-dependency **MCP Server** for AI agents.
 - [x] **v0.3:** Local Hebbian co-occurrence index for associative search without embeddings.
 - [x] **v0.4:** `@MEM.MESH` and `@MEM.AUTO` routing to the European search API. The server endpoint must be deployed separately.
-- [x] **v0.5:** Persistent binary cache (`fjl.cache`) with automatic invalidation and `REBUILD`.
+- [x] **v0.5:** Persistent binary cache (`fjl.cache`) with automatic invalidation and `REBUILD` ([release notes](https://github.com/fajaede/fjl-core/releases/tag/v0.5.0)).
 
 ---
 
