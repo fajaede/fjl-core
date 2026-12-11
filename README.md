@@ -3,6 +3,8 @@
 **The ultra-lightweight, zero-cloud memory & search protocol for the post-AI era.**  
 Built in Zig. Compiles to a compact native executable. Zero dependencies. 100% local.
 
+🇳🇱 [Nederlandse uitleg: wanneer gebruik je FJL en hoe werkt het?](README.nl.md)
+
 ---
 
 ## 🧠 Why FJL?
@@ -68,6 +70,31 @@ Behaviour verified for v0.5.0 (through the MCP server, on `./docs`):
 | `@MEM.MESH` | Not used | Remote results, filters rechecked locally |
 
 These are local heuristics, not a guarantee that every AI-generated passage or all sensitive data will be detected.
+
+---
+
+## 🎯 When to use FJL
+
+**Good fit:**
+
+* Your agent should answer from a folder of `.md`/`.txt` notes: project docs, meeting notes, a personal knowledge base.
+* The notes contain sensitive data and you want it redacted (`no_pii`) before the agent sees it.
+* You want one small local binary instead of a vector database, a Python stack or a cloud service.
+* You want a web fallback that sends only the query (`@MEM.AUTO`).
+
+**Not a good fit:**
+
+* Semantic search: FJL matches words and word associations, not meaning. A search for "car" won't find a line that only says "vehicle". Use embeddings for that.
+* Other formats: PDF, Word or databases are not read.
+* Very large archives: the cache holds all filtered lines in one file; thousands of notes are fine, millions are not what it is built for.
+
+### How a query runs
+
+1. **Parse** the command: target, query, folder, filters and limit.
+2. **Load** the filtered lines from `fjl.cache` if it still matches the files and filters; otherwise read the files, apply `human_only`/`no_pii`, and write a new cache.
+3. **Associate** (spiking mode): count which words repeatedly appear together, so related words boost a line's score.
+4. **Score** each line: +100 if it contains the query, +40 per activated related word. Return the top `LIMIT` lines with file and line number.
+5. **Fall back** (`@MEM.AUTO` only): if nothing matched locally, send only the query to `@MEM.MESH` and filter those results locally too.
 
 ---
 
