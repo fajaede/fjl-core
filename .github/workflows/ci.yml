@@ -19,6 +19,8 @@ jobs:
         run: zig build -Doptimize=ReleaseSmall
       - name: Run unit tests
         run: zig build test -Doptimize=ReleaseSmall --summary all
+      - name: Run benchmark suite
+        run: zig build bench -Doptimize=ReleaseFast
       - name: Run FJL smoke test
         run: zig build run -Doptimize=ReleaseSmall -- '@MEM.LOCAL -> QUERY "Quick Start" | PATH "." | LIMIT 1'
       - name: Check MCP server syntax

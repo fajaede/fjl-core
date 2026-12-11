@@ -345,7 +345,7 @@ fn fingerprintDirectory(io: std.Io, allocator: std.mem.Allocator, dir: std.Io.Di
     return sum ^ (count *% 0x9E3779B97F4A7C15);
 }
 
-const Corpus = struct {
+pub const Corpus = struct {
     entries: []const cache.Entry,
     from_cache: bool,
     cache_saved: bool,
@@ -354,7 +354,7 @@ const Corpus = struct {
 /// Laadt de voorgefilterde regels van een zoekmap: uit fjl.cache als die nog
 /// klopt met de bestanden en filters, anders van schijf (en schrijft dan een
 /// nieuwe cache). De regels leven in `arena`.
-fn loadCorpus(
+pub fn loadCorpus(
     io: std.Io,
     arena: std.mem.Allocator,
     gpa: std.mem.Allocator,
@@ -462,7 +462,7 @@ fn insertSearchMatch(
     matches.items[insertion_index] = match;
 }
 
-fn searchEntries(
+pub fn searchEntries(
     allocator: std.mem.Allocator,
     entries: []const cache.Entry,
     query: []const u8,

@@ -67,14 +67,35 @@ These are local heuristics, not a guarantee that every AI-generated passage or a
 
 ---
 
-## 📊 Performance Comparison
+## 📊 Performance (measured, reproducible)
 
-| Feature | Traditional Vector DB + Python | Rust-based Agent Tools | **FJL Core (Zig)** |
-| :--- | :--- | :--- | :--- |
-| **Binary Size** | ~500 MB+ (with runtime) | ~15–40 MB | **Single native executable; size varies by platform** |
-| **Cold Start** | ~1,200 ms | ~15 ms | **< 0.5 ms** |
-| **Cloud Required?** | Usually | Optional | **Never (100% Air-gapped)** |
-| **Built-in Human Filter** | ❌ | ❌ | **✅ Native** |
+Run the benchmark on your own machine:
+
+```bash
+zig build bench -Doptimize=ReleaseFast
+```
+
+It measures the real FJL code (parser, filters, `fjl.cache`, spiking index) on 1,000 generated lines in 20 Markdown files, in a temporary folder under `.zig-cache/` that is removed afterwards.
+
+Result on an AMD Ryzen 7 5700G, Windows 11, Zig 0.17.1, ReleaseFast (median of 9 samples):
+
+| Workload | Median | Throughput |
+| :--- | ---: | ---: |
+| Parse FJL command | 306 ns | 3.3 M cmd/s |
+| Filter 1,000 lines (`human_only` + `no_pii`) | 1.30 ms | 56 MB/s |
+| Load corpus: rebuild from 20 files | 5.53 ms | — |
+| Load corpus: `fjl.cache` hit | 1.56 ms | — |
+| Spiking index (909 lines) + activation | 1.08 ms | — |
+| Full local query (cache hit, top 5) | 2.65 ms | — |
+
+Numbers depend on your machine. The OS file cache is warm after the first run, so "rebuild" is not cold-disk latency, and process start-up time is not included.
+
+| Feature | **FJL Core (Zig)** |
+| :--- | :--- |
+| **Binary size** | Under 650 KB on Linux/macOS, under 1 MB on Windows |
+| **Dependencies** | None (single native executable) |
+| **Cloud required?** | No: `@MEM.LOCAL` works fully offline; `@MEM.MESH`/`@MEM.AUTO` only send the query |
+| **Built-in human & PII filter** | ✅ Native |
 
 ---
 
