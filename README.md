@@ -15,7 +15,7 @@ Current AI systems suffer from three fatal flaws:
 
 ---
 
-## 🚀 The Syntax (FJL v0.5.0)
+## 🚀 The Syntax (FJL v0.5.1)
 Instead of heavy APIs, agents and chips search local directories (`.md` & `.txt`) using single-line associative commands:
 
 ```fjl
@@ -43,7 +43,7 @@ Example with the sample notes in `./docs` (first run builds the cache, the secon
 
 ```text
 $ fjl '@MEM.LOCAL -> QUERY "rotterdam" | PATH "./docs" | FILTER human_only, no_pii | LIMIT 5'
-⚡ FJL Engine v0.5.0 | Target: @MEM.LOCAL | Path: ./docs | Query: 'rotterdam' | Limit: 5 | Mode: spiking
+⚡ FJL Engine v0.5.1 | Target: @MEM.LOCAL | Path: ./docs | Query: 'rotterdam' | Limit: 5 | Mode: spiking
 🛡️  Filters actief -> Human-Only: true | Zero-PII: true
 
 💾 Cache: HIT (3 regels uit fjl.cache)
@@ -115,7 +115,7 @@ zig build -Doptimize=ReleaseSmall
 
 ## 📦 Pre-built Binaries (No Zig required)
 
-Download the latest published binaries from [GitHub Releases](https://github.com/fajaede/fjl-core/releases/latest). The current release is [v0.5.0](https://github.com/fajaede/fjl-core/releases/tag/v0.5.0). For each `v*` tag, the release workflow builds:
+Download the latest published binaries from [GitHub Releases](https://github.com/fajaede/fjl-core/releases/latest). The current release is [v0.5.1](https://github.com/fajaede/fjl-core/releases/tag/v0.5.1). For each `v*` tag, the release workflow builds:
 
 * **Windows:** `fjl-windows-x86_64.exe`
 * **macOS (Apple Silicon):** `fjl-macos-apple-silicon`
@@ -153,6 +153,7 @@ Connect `fjl-core` directly to **Claude Desktop**, **Cursor**, or any MCP-compat
 - [x] **v0.3:** Local Hebbian co-occurrence index for associative search without embeddings.
 - [x] **v0.4:** `@MEM.MESH` and `@MEM.AUTO` routing to the European search API. The server endpoint must be deployed separately.
 - [x] **v0.5:** Persistent binary cache (`fjl.cache`) with automatic invalidation and `REBUILD` ([release notes](https://github.com/fajaede/fjl-core/releases/tag/v0.5.0)).
+- [x] **v0.5.1:** Reproducible benchmark suite (`zig build bench`) measuring the real FJL code ([release notes](https://github.com/fajaede/fjl-core/releases/tag/v0.5.1)).
 
 ---
 

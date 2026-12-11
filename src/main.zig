@@ -520,7 +520,7 @@ pub fn main(init: std.process.Init) !void {
         "https://api.fajaede.eu/api/fjl";
 
     if (std.mem.eql(u8, cmd.target, "MESH")) {
-        try stdout.print("⚡ FJL Engine v0.5.0 | Target: @MEM.MESH ({s}) | Query: '{s}'\n", .{
+        try stdout.print("⚡ FJL Engine v0.5.1 | Target: @MEM.MESH ({s}) | Query: '{s}'\n", .{
             mesh_url,
             cmd.query,
         });
@@ -553,7 +553,7 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
 
-    try stdout.print("⚡ FJL Engine v0.5.0 | Target: @MEM.{s} | Path: {s} | Query: '{s}' | Limit: {d} | Mode: {s}\n", .{
+    try stdout.print("⚡ FJL Engine v0.5.1 | Target: @MEM.{s} | Path: {s} | Query: '{s}' | Limit: {d} | Mode: {s}\n", .{
         cmd.target,
         cmd.path,
         cmd.query,
