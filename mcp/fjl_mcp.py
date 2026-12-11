@@ -8,11 +8,29 @@ import sys
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BINARY = PROJECT_ROOT / "zig-out" / "bin" / ("fjl.exe" if os.name == "nt" else "fjl")
 FJL_BIN = os.environ.get("FJL_BIN_PATH") or str(DEFAULT_BINARY)
+DEFAULT_DOCS = os.environ.get("FJL_DEFAULT_DOCS", "")
 PROTOCOL_VERSION = "2024-11-05"
 TOOL_NAME = "query_fjl_memory"
 
 
+def inject_default_path(command: str) -> str:
+    if not DEFAULT_DOCS:
+        return command
+
+    target, separator, pipeline = command.partition("->")
+    if not separator or target.strip() not in {"@MEM.LOCAL", "@MEM.AUTO"}:
+        return command
+
+    segments = pipeline.split("|")
+    if any(segment.strip().startswith("PATH ") for segment in segments):
+        return command
+
+    segments.insert(1, f' PATH "{DEFAULT_DOCS}" ')
+    return f"{target}{separator}" + "|".join(segments)
+
+
 def run_fjl_query(command: str) -> tuple[str, bool]:
+    command = inject_default_path(command)
     try:
         result = subprocess.run(
             [FJL_BIN, command],
@@ -77,7 +95,7 @@ def handle_request(request: object) -> dict[str, object] | None:
             "result": {
                 "protocolVersion": PROTOCOL_VERSION,
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "fjl-core-mcp", "version": "0.4.0"},
+                "serverInfo": {"name": "fjl-core-mcp", "version": "0.4.1"},
             },
         }
 
@@ -97,6 +115,7 @@ def handle_request(request: object) -> dict[str, object] | None:
                             "using FJL syntax. @MEM.MESH always sends only the query; "
                             "@MEM.AUTO tries local files first and sends only the query "
                             "if there are no local matches. Local files are never uploaded. "
+                            "Set FJL_DEFAULT_DOCS to configure the default local folder. "
                             "Example: '@MEM.AUTO -> QUERY \"keyword\" | PATH \"./docs\" | "
                             "FILTER human_only, no_pii | LIMIT 5'."
                         ),
@@ -139,7 +158,16 @@ def handle_request(request: object) -> dict[str, object] | None:
     return _error_response(request_id, -32601, "Method not found")
 
 
+def configure_stdio() -> None:
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
+
+
 def main() -> None:
+    configure_stdio()
+
     for line in sys.stdin:
         if not line.strip():
             continue
@@ -151,7 +179,9 @@ def main() -> None:
             response = handle_request(request)
 
         if response is not None:
-            sys.stdout.write(json.dumps(response, separators=(",", ":")))
+            sys.stdout.write(
+                json.dumps(response, ensure_ascii=False, separators=(",", ":"))
+            )
             sys.stdout.write("\n")
             sys.stdout.flush()
 

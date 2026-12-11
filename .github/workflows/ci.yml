@@ -23,6 +23,8 @@ jobs:
         run: zig build run -Doptimize=ReleaseSmall -- '@MEM.LOCAL -> QUERY "Quick Start" | PATH "." | LIMIT 1'
       - name: Check MCP server syntax
         run: python -m py_compile mcp/fjl_mcp.py
+      - name: Run MCP helper tests
+        run: python -m unittest discover -s mcp -p "test_*.py"
       - name: Run MCP stdio smoke test
         run: |
           python - <<'PY'
@@ -57,6 +59,6 @@ jobs:
               check=True,
           )
           responses = [json.loads(line) for line in result.stdout.splitlines()]
-          assert responses[0]["result"]["serverInfo"]["version"] == "0.4.0"
+          assert responses[0]["result"]["serverInfo"]["version"] == "0.4.1"
           assert "Quick Start" in responses[1]["result"]["content"][0]["text"]
           PY

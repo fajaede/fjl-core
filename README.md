@@ -82,7 +82,8 @@ Connect `fjl-core` directly to **Claude Desktop**, **Cursor**, or any MCP-compat
       "command": "python3",
       "args": ["mcp/fjl_mcp.py"],
       "env": {
-        "FJL_BIN_PATH": "./zig-out/bin/fjl"
+        "FJL_BIN_PATH": "./zig-out/bin/fjl",
+        "FJL_DEFAULT_DOCS": "./docs"
       }
     }
   }
