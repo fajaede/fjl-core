@@ -59,6 +59,6 @@ jobs:
               check=True,
           )
           responses = [json.loads(line) for line in result.stdout.splitlines()]
-          assert responses[0]["result"]["serverInfo"]["version"] == "0.4.1"
+          assert responses[0]["result"]["serverInfo"]["version"] == "0.5.0"
           assert "Quick Start" in responses[1]["result"]["content"][0]["text"]
           PY
