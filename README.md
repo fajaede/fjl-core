@@ -37,6 +37,31 @@ After the first local search, FJL writes a compact binary snapshot (`fjl.cache`)
 * Add `| REBUILD` to force a rebuild, or delete `fjl.cache`.
 * With `no_pii`, lines are redacted **before** they are cached, so the file holds no detected PII. Without filters the cache contains your lines verbatim: treat it like the notes themselves, and keep it out of version control (`fjl.cache` is in `.gitignore`).
 * If the folder is read-only, FJL searches from disk and prints a warning.
+* `@MEM.MESH` never reads or writes the cache: only local files are cached. `@MEM.AUTO` uses the cache for its local step.
+
+Example with the sample notes in `./docs` (first run builds the cache, the second one reuses it):
+
+```text
+$ fjl '@MEM.LOCAL -> QUERY "rotterdam" | PATH "./docs" | FILTER human_only, no_pii | LIMIT 5'
+⚡ FJL Engine v0.5.0 | Target: @MEM.LOCAL | Path: ./docs | Query: 'rotterdam' | Limit: 5 | Mode: spiking
+🛡️  Filters actief -> Human-Only: true | Zero-PII: true
+
+💾 Cache: HIT (3 regels uit fjl.cache)
+  ⚡ [Score: 100] [notes.md:3] Rotterdam is a port city in the Netherlands.
+  ⚡ [Score: 100] [notes.md:5] This Rotterdam note includes a synthetic contact address: [REDACTED_EMAIL].
+```
+
+Behaviour verified for v0.5.0 (through the MCP server, on `./docs`):
+
+| Scenario | Cache | Result |
+| :--- | :--- | :--- |
+| `@MEM.LOCAL`, same filters as last run | HIT | Local matches, PII redacted |
+| `@MEM.LOCAL`, no local match | HIT | No matches; nothing is sent to the mesh |
+| Different `FILTER` settings than the cache | Rebuilt | Filtered and unfiltered caches are never mixed |
+| `\| REBUILD` | Rebuilt | Cache ignored even when still valid |
+| Note added or removed | Rebuilt | New lines found / removed lines gone |
+| `@MEM.AUTO`, no local match | HIT | Only the query is sent to `@MEM.MESH` |
+| `@MEM.MESH` | Not used | Remote results, filters rechecked locally |
 
 These are local heuristics, not a guarantee that every AI-generated passage or all sensitive data will be detected.
 
