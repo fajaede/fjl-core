@@ -551,6 +551,10 @@ pub fn main(init: std.process.Init) !void {
             mesh_url,
             cmd.query,
         });
+        try stdout.print("🛡️  Filters actief -> Human-Only: {} | Zero-PII: {}\n\n", .{
+            cmd.filter_human,
+            cmd.filter_pii,
+        });
         const mesh_matches = mesh.queryMesh(
             init.io,
             allocator,
@@ -680,6 +684,12 @@ pub fn main(init: std.process.Init) !void {
     }
     try stdout.flush();
     try stderr.flush();
+}
+
+test {
+    // Run the tests in the imported modules too.
+    std.testing.refAllDecls(mesh);
+    std.testing.refAllDecls(spiking);
 }
 
 test "parseFjl parses explicit and default paths" {

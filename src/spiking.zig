@@ -260,6 +260,13 @@ test "spiking index activates associations for multiword queries" {
     var neighbors: [3][]const u8 = undefined;
     const count = try index.getActivatedNeighbors("sustainable energy", &neighbors);
 
-    try std.testing.expectEqual(@as(usize, 1), count);
-    try std.testing.expectEqualStrings("efficiency", neighbors[0]);
+    // "improves" and "efficiency" are equally strong; tie order is unspecified.
+    try std.testing.expectEqual(@as(usize, 2), count);
+    var saw_improves = false;
+    var saw_efficiency = false;
+    for (neighbors[0..count]) |word| {
+        if (std.mem.eql(u8, word, "improves")) saw_improves = true;
+        if (std.mem.eql(u8, word, "efficiency")) saw_efficiency = true;
+    }
+    try std.testing.expect(saw_improves and saw_efficiency);
 }

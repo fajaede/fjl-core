@@ -232,6 +232,68 @@ test "mesh request rejects empty and oversized queries" {
     );
 }
 
+test "mesh results apply human_only, no_pii and URL checks locally" {
+    const filters = @import("main.zig");
+    var results = [_]MeshResult{
+        .{
+            .title = "Haven Rotterdam",
+            .url = "https://example.eu/haven",
+            .snippet = "Contact via haven@example.com voor rondleidingen langs de kades.",
+        },
+        .{
+            .title = "AI-tekst",
+            .url = "https://example.eu/ai",
+            .snippet = "This fosters a sense of community.",
+        },
+        .{
+            .title = "Geen http",
+            .url = "javascript:alert(1)",
+            .snippet = "Rotterdam's harbor connects many neighborhoods.",
+        },
+    };
+    const response = MeshResponse{ .source = "test-index", .results = &results };
+
+    var buffer: [4096]u8 = undefined;
+
+    // Filters on: AI text and non-http URLs are dropped, email is redacted.
+    var writer = std.Io.Writer.fixed(&buffer);
+    const shown = try writeResults(
+        std.testing.allocator,
+        response,
+        10,
+        true,
+        true,
+        filters.isLikelyHuman,
+        filters.redactPii,
+        &writer,
+    );
+    const out = writer.buffered();
+    try std.testing.expectEqual(@as(usize, 1), shown);
+    try std.testing.expect(std.mem.indexOf(u8, out, "Haven Rotterdam") != null);
+    try std.testing.expect(std.mem.indexOf(u8, out, "[REDACTED_EMAIL]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, out, "haven@example.com") == null);
+    try std.testing.expect(std.mem.indexOf(u8, out, "AI-tekst") == null);
+    try std.testing.expect(std.mem.indexOf(u8, out, "javascript:") == null);
+
+    // Filters off: AI text passes, email stays, non-http URL is still dropped.
+    var writer_off = std.Io.Writer.fixed(&buffer);
+    const shown_off = try writeResults(
+        std.testing.allocator,
+        response,
+        10,
+        false,
+        false,
+        filters.isLikelyHuman,
+        filters.redactPii,
+        &writer_off,
+    );
+    const out_off = writer_off.buffered();
+    try std.testing.expectEqual(@as(usize, 2), shown_off);
+    try std.testing.expect(std.mem.indexOf(u8, out_off, "haven@example.com") != null);
+    try std.testing.expect(std.mem.indexOf(u8, out_off, "AI-tekst") != null);
+    try std.testing.expect(std.mem.indexOf(u8, out_off, "javascript:") == null);
+}
+
 test "mesh response accepts optional score and ignores extra fields" {
     const body =
         \\{"source":"fajaede.eu-eu-index","results":[{"title":"Titel","url":"https://example.eu","snippet":"Tekst","human_score":0.98,"extra":"ignored"}]}
