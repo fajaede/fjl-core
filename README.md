@@ -15,17 +15,19 @@ Current AI systems suffer from three fatal flaws:
 
 ---
 
-## 🚀 The Syntax (FJL v0.3.0)
+## 🚀 The Syntax (FJL v0.4.0)
 Instead of heavy APIs, agents and chips search local directories (`.md` & `.txt`) using single-line associative commands:
 
 ```fjl
-@MEM.LOCAL -> QUERY "sustainable energy" | PATH "./docs" | FILTER human_only, no_pii | MODE spiking | LIMIT 5
+@MEM.AUTO -> QUERY "sustainable energy" | PATH "./docs" | FILTER human_only, no_pii | MODE spiking | LIMIT 5
 ```
 
-* **`@MEM.LOCAL`**: Targets local device memory (or `@MEM.MESH` for decentralized European nodes).
+* **`@MEM.LOCAL`**: Targets the local device's files; `@MEM.MESH` queries the configured European search API.
 * **`QUERY` & `PATH`**: Walks local files and retrieves matching human insights in microseconds.
 * **`FILTER human_only, no_pii`**: Heuristically filters common AI clichés and low-diversity text, and redacts common email, IPv4, API-key, and phone-number patterns.
 * **`MODE spiking`**: Builds a temporary local Hebbian co-occurrence index and ranks direct and repeated associations; use `MODE exact` to disable associations. Spiking mode is the default.
+* **`@MEM.MESH`**: Sends the query to `https://api.fajaede.eu/api/fjl`. **`@MEM.AUTO`** searches locally first and sends only the query to that endpoint if no local lines match. Local files are never uploaded; `human_only` and `no_pii` are rechecked locally on remote results.
+* **`FJL_MESH_URL`**: Overrides the MESH endpoint when set; otherwise the API URL above is used.
 
 These are local heuristics, not a guarantee that every AI-generated passage or all sensitive data will be detected.
 
@@ -93,7 +95,7 @@ Connect `fjl-core` directly to **Claude Desktop**, **Cursor**, or any MCP-compat
 - [x] **v0.1:** Core FJL Parser, PII Redactor & Human-Content Heuristic Filter in Zig.
 - [x] **v0.2:** Local directory walker (`.md`/`.txt`) + Zero-dependency **MCP Server** for AI agents.
 - [x] **v0.3:** Local Hebbian co-occurrence index for associative search without embeddings.
-- [ ] **v0.4:** Decentralized `@MEM.MESH` connector for verified European public knowledge.
+- [x] **v0.4:** `@MEM.MESH` and `@MEM.AUTO` routing to the European search API. The server endpoint must be deployed separately.
 
 ---
 
