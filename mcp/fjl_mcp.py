@@ -77,7 +77,7 @@ def handle_request(request: object) -> dict[str, object] | None:
             "result": {
                 "protocolVersion": PROTOCOL_VERSION,
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "fjl-core-mcp", "version": "0.3.0"},
+                "serverInfo": {"name": "fjl-core-mcp", "version": "0.4.0"},
             },
         }
 
@@ -93,8 +93,11 @@ def handle_request(request: object) -> dict[str, object] | None:
                     {
                         "name": TOOL_NAME,
                         "description": (
-                            "Search local .md and .txt files using FJL syntax, for example: "
-                            "'@MEM.LOCAL -> QUERY \"keyword\" | PATH \"./docs\" | "
+                            "Search local .md and .txt files or the European search API "
+                            "using FJL syntax. @MEM.MESH always sends only the query; "
+                            "@MEM.AUTO tries local files first and sends only the query "
+                            "if there are no local matches. Local files are never uploaded. "
+                            "Example: '@MEM.AUTO -> QUERY \"keyword\" | PATH \"./docs\" | "
                             "FILTER human_only, no_pii | LIMIT 5'."
                         ),
                         "inputSchema": {

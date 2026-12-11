@@ -1,4 +1,5 @@
 const std = @import("std");
+const mesh = @import("mesh.zig");
 const spiking = @import("spiking.zig");
 
 /// Struct die een geparste FJL-opdracht vasthoudt
@@ -16,6 +17,7 @@ pub const FjlCommand = struct {
 pub const ParseError = error{
     InvalidSyntax,
     InvalidLimit,
+    InvalidTarget,
     MissingTarget,
     MissingQuery,
 };
@@ -41,7 +43,14 @@ pub fn parseFjl(input: []const u8) ParseError!FjlCommand {
     if (!std.mem.startsWith(u8, target_part, "@MEM.") or target_part.len == "@MEM.".len) {
         return ParseError.MissingTarget;
     }
-    cmd.target = target_part[5..];
+    const target = target_part[5..];
+    if (!std.mem.eql(u8, target, "LOCAL") and
+        !std.mem.eql(u8, target, "MESH") and
+        !std.mem.eql(u8, target, "AUTO"))
+    {
+        return ParseError.InvalidTarget;
+    }
+    cmd.target = target;
 
     var pipe_it = std.mem.splitScalar(u8, rest_part, '|');
     while (pipe_it.next()) |raw_segment| {
@@ -534,7 +543,40 @@ pub fn main(init: std.process.Init) !void {
         return err;
     };
 
-    try stdout.print("⚡ FJL Engine v0.3.0 | Target: {s} | Path: {s} | Query: '{s}' | Limit: {d} | Mode: {s}\n", .{
+    const mesh_url = init.environ_map.get("FJL_MESH_URL") orelse
+        "https://api.fajaede.eu/api/fjl";
+
+    if (std.mem.eql(u8, cmd.target, "MESH")) {
+        try stdout.print("⚡ FJL Engine v0.4.0 | Target: @MEM.MESH ({s}) | Query: '{s}'\n", .{
+            mesh_url,
+            cmd.query,
+        });
+        const mesh_matches = mesh.queryMesh(
+            init.io,
+            allocator,
+            mesh_url,
+            cmd.query,
+            cmd.limit,
+            cmd.filter_human,
+            cmd.filter_pii,
+            isLikelyHuman,
+            redactPii,
+            stdout,
+        ) catch |err| {
+            try stderr.print("FJL: @MEM.MESH-query mislukt ({s}).\n", .{@errorName(err)});
+            try stderr.flush();
+            return err;
+        };
+        if (mesh_matches == 0) {
+            try stdout.print("ℹ️  Geen geverifieerde @MEM.MESH-resultaten gevonden voor '{s}'.\n", .{
+                cmd.query,
+            });
+        }
+        try stdout.flush();
+        return;
+    }
+
+    try stdout.print("⚡ FJL Engine v0.4.0 | Target: @MEM.{s} | Path: {s} | Query: '{s}' | Limit: {d} | Mode: {s}\n", .{
         cmd.target,
         cmd.path,
         cmd.query,
@@ -605,7 +647,36 @@ pub fn main(init: std.process.Init) !void {
     };
 
     if (matches == 0) {
-        try stdout.print("ℹ️  Geen matches gevonden voor '{s}'.\n", .{cmd.query});
+        if (std.mem.eql(u8, cmd.target, "AUTO")) {
+            try stdout.print("🔄 Geen lokale matches; de query wordt naar @MEM.MESH gestuurd ({s}).\n", .{
+                mesh_url,
+            });
+            const mesh_matches = mesh.queryMesh(
+                init.io,
+                allocator,
+                mesh_url,
+                cmd.query,
+                cmd.limit,
+                cmd.filter_human,
+                cmd.filter_pii,
+                isLikelyHuman,
+                redactPii,
+                stdout,
+            ) catch |err| {
+                try stderr.print("FJL: @MEM.AUTO-fallback naar @MEM.MESH mislukt ({s}).\n", .{
+                    @errorName(err),
+                });
+                try stderr.flush();
+                return err;
+            };
+            if (mesh_matches == 0) {
+                try stdout.print("ℹ️  Geen geverifieerde @MEM.MESH-resultaten gevonden voor '{s}'.\n", .{
+                    cmd.query,
+                });
+            }
+        } else {
+            try stdout.print("ℹ️  Geen matches gevonden voor '{s}'.\n", .{cmd.query});
+        }
     }
     try stdout.flush();
     try stderr.flush();
@@ -626,6 +697,21 @@ test "parseFjl parses explicit and default paths" {
     try std.testing.expectEqualStrings("./docs", defaults.path);
     try std.testing.expectEqual(@as(usize, 10), defaults.limit);
     try std.testing.expect(defaults.spiking_mode);
+}
+
+test "parseFjl accepts MESH and AUTO targets and rejects unknown targets" {
+    try std.testing.expectEqualStrings(
+        "MESH",
+        (try parseFjl("@MEM.MESH -> QUERY duurzame haven")).target,
+    );
+    try std.testing.expectEqualStrings(
+        "AUTO",
+        (try parseFjl("@MEM.AUTO -> QUERY duurzame haven")).target,
+    );
+    try std.testing.expectError(
+        error.InvalidTarget,
+        parseFjl("@MEM.REMOTE -> QUERY duurzame haven"),
+    );
 }
 
 test "parseFjl supports exact and spiking modes" {
