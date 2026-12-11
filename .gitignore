@@ -10,3 +10,4 @@ __pycache__/
 *.py[cod]
 fjl.cache
 fjl.cache.tmp
+.mcp.json
