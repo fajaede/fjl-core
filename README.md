@@ -15,7 +15,7 @@ Current AI systems suffer from three fatal flaws:
 
 ---
 
-## 🚀 The Syntax (FJL v0.4.0)
+## 🚀 The Syntax (FJL v0.5.0)
 Instead of heavy APIs, agents and chips search local directories (`.md` & `.txt`) using single-line associative commands:
 
 ```fjl
@@ -28,6 +28,15 @@ Instead of heavy APIs, agents and chips search local directories (`.md` & `.txt`
 * **`MODE spiking`**: Builds a temporary local Hebbian co-occurrence index and ranks direct and repeated associations; use `MODE exact` to disable associations. Spiking mode is the default.
 * **`@MEM.MESH`**: Sends the query to `https://api.fajaede.eu/api/fjl`. **`@MEM.AUTO`** searches locally first and sends only the query to that endpoint if no local lines match. Local files are never uploaded; `human_only` and `no_pii` are rechecked locally on remote results.
 * **`FJL_MESH_URL`**: Overrides the MESH endpoint when set; otherwise the API URL above is used.
+* **`REBUILD`**: Ignores the local cache and rebuilds it from disk (see below).
+
+### 💾 Local cache (`fjl.cache`)
+After the first local search, FJL writes a compact binary snapshot (`fjl.cache`) of the already filtered lines into the search folder. Later searches load that snapshot instead of re-reading and re-filtering every file.
+
+* The cache is rebuilt automatically when a `.md`/`.txt` file is added, removed or changed (path, size or modification time), or when the `FILTER` settings differ from the ones it was built with. A cache built without `no_pii` is never used for a `no_pii` query.
+* Add `| REBUILD` to force a rebuild, or delete `fjl.cache`.
+* With `no_pii`, lines are redacted **before** they are cached, so the file holds no detected PII. Without filters the cache contains your lines verbatim: treat it like the notes themselves, and keep it out of version control (`fjl.cache` is in `.gitignore`).
+* If the folder is read-only, FJL searches from disk and prints a warning.
 
 These are local heuristics, not a guarantee that every AI-generated passage or all sensitive data will be detected.
 
@@ -97,6 +106,7 @@ Connect `fjl-core` directly to **Claude Desktop**, **Cursor**, or any MCP-compat
 - [x] **v0.2:** Local directory walker (`.md`/`.txt`) + Zero-dependency **MCP Server** for AI agents.
 - [x] **v0.3:** Local Hebbian co-occurrence index for associative search without embeddings.
 - [x] **v0.4:** `@MEM.MESH` and `@MEM.AUTO` routing to the European search API. The server endpoint must be deployed separately.
+- [x] **v0.5:** Persistent binary cache (`fjl.cache`) with automatic invalidation and `REBUILD`.
 
 ---
 

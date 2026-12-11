@@ -1,6 +1,7 @@
 const std = @import("std");
 const mesh = @import("mesh.zig");
 const spiking = @import("spiking.zig");
+const cache = @import("cache.zig");
 
 /// Struct die een geparste FJL-opdracht vasthoudt
 pub const FjlCommand = struct {
@@ -10,6 +11,7 @@ pub const FjlCommand = struct {
     filter_human: bool,
     filter_pii: bool,
     spiking_mode: bool,
+    rebuild_cache: bool,
     limit: usize,
 };
 
@@ -23,7 +25,7 @@ pub const ParseError = error{
 };
 
 /// Parseert FJL-opdrachten zoals:
-/// @MEM.LOCAL -> QUERY "rotterdam" | PATH "./docs" | FILTER human_only, no_pii | LIMIT 5
+/// @MEM.LOCAL -> QUERY "rotterdam" | PATH "./docs" | FILTER human_only, no_pii | LIMIT 5 | REBUILD
 pub fn parseFjl(input: []const u8) ParseError!FjlCommand {
     var cmd = FjlCommand{
         .target = "LOCAL",
@@ -32,6 +34,7 @@ pub fn parseFjl(input: []const u8) ParseError!FjlCommand {
         .filter_human = false,
         .filter_pii = false,
         .spiking_mode = true,
+        .rebuild_cache = false,
         .limit = 10,
     };
 
@@ -86,6 +89,8 @@ pub fn parseFjl(input: []const u8) ParseError!FjlCommand {
             } else {
                 return ParseError.InvalidSyntax;
             }
+        } else if (std.mem.eql(u8, segment, "REBUILD")) {
+            cmd.rebuild_cache = true;
         } else if (std.mem.startsWith(u8, segment, "LIMIT ")) {
             const num_str = std.mem.trim(u8, segment[6..], " \t\r\n");
             cmd.limit = std.fmt.parseInt(usize, num_str, 10) catch return ParseError.InvalidLimit;
@@ -315,19 +320,63 @@ fn openSearchDirectory(io: std.Io, path: []const u8) !std.Io.Dir {
     return std.Io.Dir.cwd().openDir(io, path, options);
 }
 
-fn buildSpikingIndex(
+/// Volgorde-onafhankelijke vingerafdruk van alle tekstbestanden (pad, grootte,
+/// wijzigingstijd). Verandert er een notitie, dan past de cache niet meer.
+fn fingerprintDirectory(io: std.Io, allocator: std.mem.Allocator, dir: std.Io.Dir) !u64 {
+    var walker = try dir.walk(allocator);
+    defer walker.deinit();
+
+    var sum: u64 = 0;
+    var count: u64 = 0;
+    while (try walker.next(io)) |entry| {
+        if (entry.kind != .file or !isTextFile(entry.basename)) continue;
+        const stat = entry.dir.statFile(io, entry.basename, .{ .follow_symlinks = false }) catch continue;
+
+        var meta: [16]u8 = undefined;
+        std.mem.writeInt(u64, meta[0..8], stat.size, .little);
+        std.mem.writeInt(i64, meta[8..16], @truncate(stat.mtime.nanoseconds), .little);
+
+        var hasher = std.hash.Wyhash.init(0);
+        hasher.update(entry.path);
+        hasher.update(&meta);
+        sum +%= hasher.final();
+        count += 1;
+    }
+    return sum ^ (count *% 0x9E3779B97F4A7C15);
+}
+
+const Corpus = struct {
+    entries: []const cache.Entry,
+    from_cache: bool,
+    cache_saved: bool,
+};
+
+/// Laadt de voorgefilterde regels van een zoekmap: uit fjl.cache als die nog
+/// klopt met de bestanden en filters, anders van schijf (en schrijft dan een
+/// nieuwe cache). De regels leven in `arena`.
+fn loadCorpus(
     io: std.Io,
-    allocator: std.mem.Allocator,
-    path: []const u8,
-    filter_human: bool,
-    filter_pii: bool,
-    index: *spiking.SpikingIndex,
+    arena: std.mem.Allocator,
+    gpa: std.mem.Allocator,
+    cmd: FjlCommand,
     stderr: *std.Io.Writer,
-) !void {
-    var dir = try openSearchDirectory(io, path);
+) !Corpus {
+    var dir = try openSearchDirectory(io, cmd.path);
     defer dir.close(io);
 
-    var walker = try dir.walk(allocator);
+    const flags = cache.Flags{ .human_only = cmd.filter_human, .no_pii = cmd.filter_pii };
+    const fingerprint = try fingerprintDirectory(io, gpa, dir);
+
+    if (!cmd.rebuild_cache) {
+        if (cache.load(io, arena, dir)) |bytes| {
+            if (try cache.decode(arena, bytes, flags, fingerprint)) |entries| {
+                return .{ .entries = entries, .from_cache = true, .cache_saved = false };
+            }
+        }
+    }
+
+    var entries: std.ArrayList(cache.Entry) = .empty;
+    var walker = try dir.walk(gpa);
     defer walker.deinit();
 
     while (try walker.next(io)) |entry| {
@@ -336,7 +385,7 @@ fn buildSpikingIndex(
         const content = entry.dir.readFileAlloc(
             io,
             entry.basename,
-            allocator,
+            gpa,
             .limited(max_file_size),
         ) catch |err| {
             try stderr.print("⚠️  Kan bestand '{s}' niet lezen ({s}).\n", .{
@@ -345,56 +394,51 @@ fn buildSpikingIndex(
             });
             continue;
         };
-        defer allocator.free(content);
+        defer gpa.free(content);
 
+        const path = try arena.dupe(u8, entry.path);
         var lines = std.mem.splitScalar(u8, content, '\n');
+        var line_num: u32 = 0;
         while (lines.next()) |raw_line| {
+            line_num += 1;
             const line = std.mem.trim(u8, raw_line, " \r\t");
-            if (line.len == 0 or (filter_human and !isLikelyHuman(line))) continue;
+            if (line.len == 0) continue;
+            if (cmd.filter_human and !isLikelyHuman(line)) continue;
 
-            if (filter_pii) {
-                const clean_line = try redactPii(allocator, line);
-                defer allocator.free(clean_line);
-                try index.ingestLine(clean_line);
-            } else {
-                try index.ingestLine(line);
-            }
+            const text = if (cmd.filter_pii)
+                try redactPii(arena, line)
+            else
+                try arena.dupe(u8, line);
+            try entries.append(arena, .{ .path = path, .line_num = line_num, .text = text });
         }
     }
+
+    var saved = false;
+    if (cache.encode(gpa, flags, fingerprint, entries.items)) |bytes| {
+        defer gpa.free(bytes);
+        if (cache.save(io, dir, bytes)) {
+            saved = true;
+        } else |err| {
+            try stderr.print("⚠️  Kan {s} niet schrijven in '{s}' ({s}).\n", .{
+                cache.file_name,
+                cmd.path,
+                @errorName(err),
+            });
+        }
+    } else |err| {
+        try stderr.print("⚠️  Cache niet opgeslagen ({s}).\n", .{@errorName(err)});
+    }
+
+    return .{ .entries = entries.items, .from_cache = false, .cache_saved = saved };
 }
 
 const SearchMatch = struct {
-    path: []u8,
-    line_num: usize,
     score: u32,
-    text: []u8,
+    entry: cache.Entry,
 };
 
-fn makeSearchMatch(
-    allocator: std.mem.Allocator,
-    path: []const u8,
-    line_num: usize,
-    score: u32,
-    line: []const u8,
-    filter_pii: bool,
-) !SearchMatch {
-    const text = if (filter_pii)
-        try redactPii(allocator, line)
-    else
-        try allocator.dupe(u8, line);
-    errdefer allocator.free(text);
-
-    const path_copy = try allocator.dupe(u8, path);
-    errdefer allocator.free(path_copy);
-
-    return .{
-        .path = path_copy,
-        .line_num = line_num,
-        .score = score,
-        .text = text,
-    };
-}
-
+/// Voegt een match in een op score gesorteerde top-`limit`-lijst in. Bij gelijke
+/// score blijft de eerder gevonden regel voor.
 fn insertSearchMatch(
     allocator: std.mem.Allocator,
     matches: *std.ArrayListUnmanaged(SearchMatch),
@@ -407,114 +451,43 @@ fn insertSearchMatch(
     {
         insertion_index += 1;
     }
+    if (insertion_index >= limit) return;
 
-    if (matches.items.len >= limit and insertion_index == matches.items.len) {
-        allocator.free(match.path);
-        allocator.free(match.text);
-        return;
-    }
-
-    if (matches.items.len < limit) {
-        const old_len = matches.items.len;
-        try matches.append(allocator, match);
-        std.mem.copyBackwards(
-            SearchMatch,
-            matches.items[insertion_index + 1 .. old_len + 1],
-            matches.items[insertion_index..old_len],
-        );
-        matches.items[insertion_index] = match;
-        return;
-    }
-
-    const removed = matches.items[limit - 1];
+    if (matches.items.len < limit) try matches.append(allocator, match);
     std.mem.copyBackwards(
         SearchMatch,
-        matches.items[insertion_index + 1 .. limit],
-        matches.items[insertion_index .. limit - 1],
+        matches.items[insertion_index + 1 ..],
+        matches.items[insertion_index .. matches.items.len - 1],
     );
     matches.items[insertion_index] = match;
-    allocator.free(removed.path);
-    allocator.free(removed.text);
 }
 
-fn searchFiles(
-    io: std.Io,
+fn searchEntries(
     allocator: std.mem.Allocator,
-    path: []const u8,
+    entries: []const cache.Entry,
     query: []const u8,
-    filter_human: bool,
-    filter_pii: bool,
     limit: usize,
     index: *spiking.SpikingIndex,
     neighbors: []const []const u8,
     stdout: *std.Io.Writer,
-    stderr: *std.Io.Writer,
 ) !usize {
     if (limit == 0) return 0;
 
-    var dir = try openSearchDirectory(io, path);
-    defer dir.close(io);
-
-    var walker = try dir.walk(allocator);
-    defer walker.deinit();
-
     var matches: std.ArrayListUnmanaged(SearchMatch) = .empty;
-    defer {
-        for (matches.items) |match| {
-            allocator.free(match.path);
-            allocator.free(match.text);
-        }
-        matches.deinit(allocator);
-    }
+    defer matches.deinit(allocator);
 
-    while (try walker.next(io)) |entry| {
-        if (entry.kind != .file or !isTextFile(entry.basename)) continue;
-
-        const content = entry.dir.readFileAlloc(
-            io,
-            entry.basename,
-            allocator,
-            .limited(max_file_size),
-        ) catch |err| {
-            try stderr.print("⚠️  Kan bestand '{s}' niet lezen ({s}).\n", .{
-                entry.path,
-                @errorName(err),
-            });
-            continue;
-        };
-        defer allocator.free(content);
-
-        var lines = std.mem.splitScalar(u8, content, '\n');
-        var line_num: usize = 0;
-        while (lines.next()) |raw_line| {
-            line_num += 1;
-            const line = std.mem.trim(u8, raw_line, " \r\t");
-            if (line.len == 0) continue;
-            if (filter_human and !isLikelyHuman(line)) continue;
-
-            const score = index.scoreLine(line, query, neighbors);
-            if (score == 0) continue;
-
-            const match = try makeSearchMatch(
-                allocator,
-                entry.path,
-                line_num,
-                score,
-                line,
-                filter_pii,
-            );
-            errdefer allocator.free(match.path);
-            errdefer allocator.free(match.text);
-            try insertSearchMatch(allocator, &matches, limit, match);
-        }
+    for (entries) |entry| {
+        const score = index.scoreLine(entry.text, query, neighbors);
+        if (score == 0) continue;
+        try insertSearchMatch(allocator, &matches, limit, .{ .score = score, .entry = entry });
     }
 
     for (matches.items) |match| {
         try stdout.print("  ⚡ [Score: {d}] [{s}:{d}] {s}\n", .{
             match.score,
-            match.path,
-            match.line_num,
-            match.text,
+            match.entry.path,
+            match.entry.line_num,
+            match.entry.text,
         });
     }
     return matches.items.len;
@@ -547,7 +520,7 @@ pub fn main(init: std.process.Init) !void {
         "https://api.fajaede.eu/api/fjl";
 
     if (std.mem.eql(u8, cmd.target, "MESH")) {
-        try stdout.print("⚡ FJL Engine v0.4.0 | Target: @MEM.MESH ({s}) | Query: '{s}'\n", .{
+        try stdout.print("⚡ FJL Engine v0.5.0 | Target: @MEM.MESH ({s}) | Query: '{s}'\n", .{
             mesh_url,
             cmd.query,
         });
@@ -580,7 +553,7 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
 
-    try stdout.print("⚡ FJL Engine v0.4.0 | Target: @MEM.{s} | Path: {s} | Query: '{s}' | Limit: {d} | Mode: {s}\n", .{
+    try stdout.print("⚡ FJL Engine v0.5.0 | Target: @MEM.{s} | Path: {s} | Query: '{s}' | Limit: {d} | Mode: {s}\n", .{
         cmd.target,
         cmd.path,
         cmd.query,
@@ -592,26 +565,31 @@ pub fn main(init: std.process.Init) !void {
         cmd.filter_pii,
     });
 
+    var corpus_arena = std.heap.ArenaAllocator.init(allocator);
+    defer corpus_arena.deinit();
+
+    const corpus = loadCorpus(init.io, corpus_arena.allocator(), allocator, cmd, stderr) catch |err| {
+        try stderr.print("FJL: kan map '{s}' niet doorzoeken ({s}).\n", .{
+            cmd.path,
+            @errorName(err),
+        });
+        try stderr.flush();
+        return err;
+    };
+
+    if (corpus.from_cache) {
+        try stdout.print("💾 Cache: HIT ({d} regels uit {s})\n", .{ corpus.entries.len, cache.file_name });
+    } else if (corpus.cache_saved) {
+        try stdout.print("💾 Cache: opnieuw opgebouwd ({d} regels, {s} bijgewerkt)\n", .{ corpus.entries.len, cache.file_name });
+    } else {
+        try stdout.print("💾 Cache: niet beschikbaar ({d} regels van schijf)\n", .{corpus.entries.len});
+    }
+
     var index = spiking.SpikingIndex.init(allocator);
     defer index.deinit();
 
     if (cmd.spiking_mode) {
-        buildSpikingIndex(
-            init.io,
-            allocator,
-            cmd.path,
-            cmd.filter_human,
-            cmd.filter_pii,
-            &index,
-            stderr,
-        ) catch |err| {
-            try stderr.print("FJL: kan map '{s}' niet indexeren ({s}).\n", .{
-                cmd.path,
-                @errorName(err),
-            });
-            try stderr.flush();
-            return err;
-        };
+        for (corpus.entries) |entry| try index.ingestLine(entry.text);
     }
 
     var neighbor_buffer: [3][]const u8 = undefined;
@@ -629,26 +607,15 @@ pub fn main(init: std.process.Init) !void {
         try stdout.print("\n", .{});
     }
 
-    const matches = searchFiles(
-        init.io,
+    const matches = try searchEntries(
         allocator,
-        cmd.path,
+        corpus.entries,
         cmd.query,
-        cmd.filter_human,
-        cmd.filter_pii,
         cmd.limit,
         &index,
         neighbor_buffer[0..neighbor_count],
         stdout,
-        stderr,
-    ) catch |err| {
-        try stderr.print("FJL: kan map '{s}' niet doorzoeken ({s}).\n", .{
-            cmd.path,
-            @errorName(err),
-        });
-        try stderr.flush();
-        return err;
-    };
+    );
 
     if (matches == 0) {
         if (std.mem.eql(u8, cmd.target, "AUTO")) {
@@ -688,6 +655,7 @@ pub fn main(init: std.process.Init) !void {
 
 test {
     // Run the tests in the imported modules too.
+    std.testing.refAllDecls(cache);
     std.testing.refAllDecls(mesh);
     std.testing.refAllDecls(spiking);
 }
@@ -783,4 +751,111 @@ test "PII redaction preserves invalid IPv4 and short phone-like numbers" {
     defer std.testing.allocator.free(actual);
 
     try std.testing.expectEqualStrings(input, actual);
+}
+
+test "parseFjl accepts REBUILD" {
+    try std.testing.expect(!(try parseFjl("@MEM.LOCAL -> QUERY harbor")).rebuild_cache);
+    try std.testing.expect((try parseFjl("@MEM.LOCAL -> QUERY harbor | REBUILD")).rebuild_cache);
+    try std.testing.expect((try parseFjl("@MEM.AUTO -> QUERY harbor | REBUILD | LIMIT 3")).rebuild_cache);
+}
+
+test "insertSearchMatch keeps the top results in stable score order" {
+    const allocator = std.testing.allocator;
+    var matches: std.ArrayListUnmanaged(SearchMatch) = .empty;
+    defer matches.deinit(allocator);
+
+    const scores = [_]u32{ 40, 100, 40, 140, 100, 10 };
+    for (scores, 0..) |score, i| {
+        try insertSearchMatch(allocator, &matches, 4, .{
+            .score = score,
+            .entry = .{ .path = "notes.md", .line_num = @intCast(i + 1), .text = "" },
+        });
+    }
+
+    const expected = [_][2]u32{ .{ 140, 4 }, .{ 100, 2 }, .{ 100, 5 }, .{ 40, 1 } };
+    try std.testing.expectEqual(expected.len, matches.items.len);
+    for (expected, matches.items) |want, got| {
+        try std.testing.expectEqual(want[0], got.score);
+        try std.testing.expectEqual(want[1], got.entry.line_num);
+    }
+}
+
+test "loadCorpus writes, reuses and invalidates fjl.cache" {
+    const io = std.testing.io;
+    const gpa = std.testing.allocator;
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try std.fmt.allocPrint(gpa, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    defer gpa.free(path);
+
+    try tmp.dir.writeFile(io, .{
+        .sub_path = "notes.md",
+        .data = "Rotterdam harbor\n\nMail fjl@example.com for tours\n",
+    });
+
+    var stderr_buf: [1024]u8 = undefined;
+    var stderr = std.Io.Writer.fixed(&stderr_buf);
+
+    var cmd = try parseFjl("@MEM.LOCAL -> QUERY harbor | FILTER no_pii");
+    cmd.path = path;
+
+    // First run: built from disk, cache written, PII redacted before caching.
+    {
+        var arena = std.heap.ArenaAllocator.init(gpa);
+        defer arena.deinit();
+        const corpus = try loadCorpus(io, arena.allocator(), gpa, cmd, &stderr);
+        try std.testing.expect(!corpus.from_cache);
+        try std.testing.expect(corpus.cache_saved);
+        try std.testing.expectEqual(@as(usize, 2), corpus.entries.len);
+        try std.testing.expectEqual(@as(u32, 3), corpus.entries[1].line_num);
+        try std.testing.expectEqualStrings("Mail [REDACTED_EMAIL] for tours", corpus.entries[1].text);
+
+        const bytes = try tmp.dir.readFileAlloc(io, cache.file_name, gpa, .limited(1024 * 1024));
+        defer gpa.free(bytes);
+        try std.testing.expect(std.mem.indexOf(u8, bytes, "example.com") == null);
+    }
+
+    // Second run: served from the cache.
+    {
+        var arena = std.heap.ArenaAllocator.init(gpa);
+        defer arena.deinit();
+        const corpus = try loadCorpus(io, arena.allocator(), gpa, cmd, &stderr);
+        try std.testing.expect(corpus.from_cache);
+        try std.testing.expectEqual(@as(usize, 2), corpus.entries.len);
+        try std.testing.expectEqualStrings("Mail [REDACTED_EMAIL] for tours", corpus.entries[1].text);
+    }
+
+    // REBUILD skips the cache.
+    {
+        var rebuild = cmd;
+        rebuild.rebuild_cache = true;
+        var arena = std.heap.ArenaAllocator.init(gpa);
+        defer arena.deinit();
+        const corpus = try loadCorpus(io, arena.allocator(), gpa, rebuild, &stderr);
+        try std.testing.expect(!corpus.from_cache);
+    }
+
+    // Changed notes invalidate the cache automatically.
+    try tmp.dir.writeFile(io, .{
+        .sub_path = "notes.md",
+        .data = "Rotterdam harbor\nNew harbor note\n",
+    });
+    {
+        var arena = std.heap.ArenaAllocator.init(gpa);
+        defer arena.deinit();
+        const corpus = try loadCorpus(io, arena.allocator(), gpa, cmd, &stderr);
+        try std.testing.expect(!corpus.from_cache);
+        try std.testing.expectEqualStrings("New harbor note", corpus.entries[1].text);
+    }
+
+    // Other filters never reuse a cache built with different ones.
+    {
+        var unfiltered = cmd;
+        unfiltered.filter_pii = false;
+        var arena = std.heap.ArenaAllocator.init(gpa);
+        defer arena.deinit();
+        const corpus = try loadCorpus(io, arena.allocator(), gpa, unfiltered, &stderr);
+        try std.testing.expect(!corpus.from_cache);
+    }
 }

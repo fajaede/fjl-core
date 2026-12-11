@@ -8,3 +8,5 @@ zig-out/
 .DS_Store
 __pycache__/
 *.py[cod]
+fjl.cache
+fjl.cache.tmp

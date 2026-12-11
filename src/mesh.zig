@@ -148,7 +148,7 @@ pub fn queryMesh(
 
     const headers = [_]std.http.Header{
         .{ .name = "Content-Type", .value = "application/json" },
-        .{ .name = "User-Agent", .value = "fjl-core/0.4.0" },
+        .{ .name = "User-Agent", .value = "fjl-core/0.5.0" },
     };
     var response_buffer: [max_response_bytes]u8 = undefined;
     var response_writer = std.Io.Writer.fixed(&response_buffer);
